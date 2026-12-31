@@ -5234,7 +5234,8 @@ void main() {
   float s2 = lost + rv + 0.0006;
   float sigma = sqrt(s2);
   vec3 n = normalize(vec3(-slope.x, 1.0, slope.y));
-  float ndv = max(dot(n, v), 0.015);
+  // Droit vers le bas, l'arrondi dépasse 1 : la puissance d'un nombre négatif est invalide, et le halo étalerait ce pixel en un écran noir
+  float ndv = clamp(dot(n, v), 0.015, 1.0);
 
   // --- Réflexion du ciel, Fresnel moyenné sur la rugosité (Bruneton)
   float F = 0.02 + 0.98 * pow(1.0 - ndv, 5.0 * exp(-2.69 * sigma)) / (1.0 + 22.7 * pow(sigma, 1.5));
@@ -5257,7 +5258,7 @@ void main() {
   sky *= 0.8 + 0.2 * lit;
   vec3 light = skyHere + sunHere * max(uSunDir.y, 0.0) * 0.32;
   vec3 water = vec3(0.007, 0.058, 0.082) * light;
-  float back = pow(max(dot(normalize(vec3(-v.x, 0.0, -v.z)), normalize(vec3(uSunDir.x, 0.0, uSunDir.z))), 0.0), 3.0);
+  float back = pow(max(dot(normalize(vec3(-v.x, 1e-6, -v.z)), normalize(vec3(uSunDir.x, 1e-6, uSunDir.z))), 0.0), 3.0);
   float thin = clamp(0.35 + 0.65 * h, 0.0, 1.0) * clamp(length(slope) * 2.2, 0.0, 1.0);
   water += vec3(0.02, 0.16, 0.145) * thin * (skyHere * 0.35 + sunHere * back * 0.28);
   water *= 1.0 - 0.22 * g;
@@ -5282,11 +5283,11 @@ void main() {
 
   // --- Soleil : lobe de Beckmann élargi par la rugosité → traînée scintillante
   vec3 hv = normalize(uSunDir + v);
-  float c2 = max(dot(n, hv), 0.0);
+  float c2 = clamp(dot(n, hv), 0.0, 1.0);
   c2 *= c2;
   float m = 2.0 * s2 + 0.0012;
   float D = exp(-(1.0 - c2) / (max(c2, 1e-3) * m)) / (3.1416 * m * max(c2 * c2, 1e-3));
-  float Fh = 0.02 + 0.98 * pow(1.0 - max(dot(hv, v), 0.0), 5.0);
+  float Fh = 0.02 + 0.98 * pow(1.0 - clamp(dot(hv, v), 0.0, 1.0), 5.0);
   col += sunHere * min(D * Fh / (4.0 * max(ndv, 0.12)), 5.0) * step(0.0, uSunDir.y);
 
   // --- Écume : moutons sur les crêtes qui déferlent + sillage
@@ -5730,7 +5731,7 @@ void main() {
       alb = mix(alb, alb * 0.74, (1.0 - shown) * 0.5);
       n = normalize(mix(n, normalize(vN), hole * shown));
       float glass = hole * shown * rebate * (1.0 - wood) * (shut ? 0.0 : 1.0);
-      if (glass > 0.02) glow += textureLod(uEnv, rv, 2.0).rgb * glass * (0.05 + 0.5 * pow(1.0 - facing, 3.0)) * (0.5 + 0.5 * hash(vec3(id, 9.0)));
+      if (glass > 0.02) glow += textureLod(uEnv, rv, 2.0).rgb * glass * (0.05 + 0.5 * pow(max(1.0 - facing, 0.0), 3.0)) * (0.5 + 0.5 * hash(vec3(id, 9.0)));
       if (!shut) glow += vec3(1.0, 0.62, 0.28) * step(0.62, r) * mix(0.09, hole * rebate, shown) * uNight * (0.35 + 0.5 * fract(r * 17.0));
     } else {
     // Fenêtres à petits bois, encadrées de blanc ; elles se fondent dans la façade au loin
@@ -5760,13 +5761,13 @@ void main() {
   float a1 = vnoise(s1) + 0.35 * vnoise(s2);
   n = normalize(vec3(a1 - vnoise(s1 + dx) - 0.35 * vnoise(s2 + dx), 5.0 / fade, a1 - vnoise(s1 + dz) - 0.35 * vnoise(s2 + dz)));
   vec3 r = reflect(v, n); r.y = abs(r.y);
-  float fres = 0.02 + 0.98 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
+  float fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(-v, n), 0.0, 1.0), 5.0);
   glow = mix(vec3(0.012, 0.035, 0.038) * (uSkyLight + uSunColor * max(uSunDir.y, 0.0) * 0.3), textureLod(uEnv, r, 2.5).rgb, min(fres, 0.75));
   #endif
   alb *= 1.0 - 0.3 * uRain * smoothstep(0.1, 0.8, n.y);   // sol et toits mouillés
   #ifdef TERRAIN
   // Sable que la vague vient de quitter : il luit comme un miroir terni
-  float gloss = damp * sandy * smoothstep(0.9, 0.99, n.y) * (0.03 + 0.6 * pow(1.0 - max(dot(-v, n), 0.0), 4.0));
+  float gloss = damp * sandy * smoothstep(0.9, 0.99, n.y) * (0.03 + 0.6 * pow(1.0 - clamp(dot(-v, n), 0.0, 1.0), 4.0));
   if (gloss > 0.01) { vec3 rr = reflect(v, normalize(mix(n, vec3(0.0, 1.0, 0.0), 0.8))); rr.y = abs(rr.y); glow += textureLod(uEnv, rr, 3.0).rgb * gloss; alb *= 1.0 - gloss; }
   #endif
   float ndl = max(dot(n, uSunDir), 0.0);
